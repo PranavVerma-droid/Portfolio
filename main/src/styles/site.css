@@ -359,6 +359,37 @@ html:has(dialog.lightbox[open]) { overflow: hidden; }
 .hint-close { margin-left: auto; padding: 0 6px; font-family: var(--font-mono); font-size: 12px; line-height: 18px; color: var(--ink-muted); background: transparent; border: var(--stroke-hairline) solid var(--rule-strong); border-radius: var(--radius-sm); cursor: pointer; }
 .hint-close:hover { color: var(--ink); }
 
+/* ---------- comments ---------- */
+/* Under each post (Comments.astro). Rows are hairline-separated like the indexes; no cards. */
+.btn { font-family: var(--font-mono); font-size: 13px; line-height: 20px; padding: 3px var(--space-3); color: var(--ink); background: transparent; border: var(--stroke-hairline) solid var(--rule-strong); border-radius: var(--radius-sm); cursor: pointer; transition: color 120ms, border-color 120ms; }
+.btn:hover:not(:disabled) { color: var(--link-hover); border-color: var(--link-hover); }
+.btn:disabled { color: var(--ink-muted); cursor: default; }
+.text-btn { padding: 0; font-family: var(--font-mono); font-size: 12px; line-height: 20px; color: var(--ink-muted); background: none; border: 0; cursor: pointer; text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; transition: color 120ms, text-decoration-color 120ms; }
+.text-btn:hover { color: var(--link-hover); text-decoration-color: var(--link-hover); }
+.text-btn.is-confirm { color: var(--signal); text-decoration-color: var(--signal); }
+.comments { display: flex; flex-direction: column; gap: var(--space-6); }
+.comments [hidden] { display: none; }
+.comment-signin { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); margin: 0; font-size: 16px; line-height: 24px; }
+.comment-form textarea, .comment-edit textarea { display: block; width: 100%; min-height: 96px; margin: 0; padding: var(--space-2) var(--space-3); font-family: var(--font-serif); font-size: 16px; line-height: 24px; color: var(--ink); background: var(--paper); border: var(--stroke-hairline) solid var(--rule-strong); border-radius: var(--radius-0); resize: vertical; }
+.comment-form textarea::placeholder { color: var(--ink-muted); }
+.comment-form textarea:focus-visible, .comment-edit textarea:focus-visible { outline: var(--stroke-focus) solid var(--focus); outline-offset: 2px; }
+.comment-bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); margin-top: var(--space-2); }
+.comment-bar .meta-line { align-items: baseline; }
+.comment-error { margin-top: var(--space-2); color: var(--signal); }
+.comment-error:empty { display: none; }
+.comment-list { list-style: none; margin: 0; padding: 0; }
+.comment { padding: var(--space-3) 0; border-top: var(--stroke-hairline) solid var(--rule); }
+.comment:last-child { border-bottom: var(--stroke-hairline) solid var(--rule); }
+.comment-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.comment-avatar { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; object-fit: cover; background: var(--paper-sunk); border: var(--stroke-hairline) solid var(--rule); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 12px; line-height: 1; color: var(--ink-muted); }
+.comment-name { font-size: 16px; line-height: 24px; font-weight: 500; }
+.comment-actions { display: inline-flex; gap: var(--space-3); margin-left: auto; }
+.comment-body, .comment-edit { margin: var(--space-1) 0 0 32px; }
+.comment-body { font-size: 16px; line-height: 24px; white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; }
+.comment-empty { margin: 0; padding: 0; font-size: 16px; line-height: 24px; }
+.comment-more { align-self: flex-start; }
+@media (max-width: 420px) { .comment-body, .comment-edit { margin-left: 0; } }
+
 /* ---------- touch screens ---------- */
 /* Bigger tap targets (at least ~32px) without changing the desktop layout. */
 @media (pointer: coarse) {
@@ -366,6 +397,8 @@ html:has(dialog.lightbox[open]) { overflow: hidden; }
   .nav { gap: var(--space-2) var(--space-3); }
   .navlink, .wordmark { display: inline-block; padding: 6px 0; }
   .toggle, .hint-close { padding: 5px 10px; }
+  .btn { padding: 7px 14px; font-size: 14px; }
+  .text-btn { padding: 6px 0; font-size: 13px; }
   .row-links, .inline-links { gap: var(--space-1) var(--space-4); }
   .row-links .link, .compact-link .link, .inline-links .link, .more-toggle > summary { display: inline-block; padding: 6px 0; }
   .more-toggle > summary { font-size: 14px; }

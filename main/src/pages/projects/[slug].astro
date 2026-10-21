@@ -2,6 +2,7 @@
 import Base from '../../layouts/Base.astro';
 import TextLink from '../../components/TextLink.astro';
 import DevLog from '../../components/DevLog.astro';
+import Comments from '../../components/Comments.astro';
 import { getProjectBySlug } from '../../lib/projects';
 import { url } from '../../lib/url';
 import { stripHtml } from '../../lib/format';
@@ -45,6 +46,8 @@ const description = stripHtml(p.description).slice(0, 160) || p.name;
         </section>
       </div>
     )}
+
+    <Comments postId={w.id} />
 
     <p><TextLink href={url('/projects/')}>All projects</TextLink></p>
   </article>

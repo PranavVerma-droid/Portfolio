@@ -29,9 +29,10 @@ interface ProjectRecord extends BaseRecord {
 
 /* ---------- what pages use ---------- */
 
+/* id is the linked post's record id, so its comments are the same here as on /writing/. */
 export type Writeup =
-  | { kind: 'devlog'; title: string; log: DevLog }
-  | { kind: 'blog'; title: string; date: string; html: string };
+  | { kind: 'devlog'; id: string; title: string; log: DevLog }
+  | { kind: 'blog'; id: string; title: string; date: string; html: string };
 
 export interface Project {
   id: string;
@@ -61,10 +62,10 @@ function slugify(s: string): string {
 
 function toWriteup(r: ProjectRecord): Writeup | undefined {
   const dev = r.expand?.linkedDevBlog;
-  if (dev && !dev.isDraft) return { kind: 'devlog', title: dev.title, log: toDevLog(dev) };
+  if (dev && !dev.isDraft) return { kind: 'devlog', id: dev.id, title: dev.title, log: toDevLog(dev) };
   const blog = r.expand?.linkedBlog;
   if (blog && !blog.isDraft) {
-    return { kind: 'blog', title: blog.title, date: blog.pubDateV2 ? isoDate(blog.pubDateV2) : '', html: richText(blog.contentV2) };
+    return { kind: 'blog', id: blog.id, title: blog.title, date: blog.pubDateV2 ? isoDate(blog.pubDateV2) : '', html: richText(blog.contentV2) };
   }
   return undefined;
 }

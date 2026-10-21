@@ -1,0 +1,353 @@
+---
+/*
+  Comments under a post. They live in PocketBase on each commenter's own record: `users.blogComments`
+  is a JSON array of { blogId, content, createdAt }, keyed by the post's record id (v2 posts kept the
+  old ids, so comments left on the old site still show). Everything runs in the browser: the list is
+  read straight from PocketBase on each view (the page itself is cached for a minute, see
+  middleware.ts), and signing in is Google OAuth through PocketBase, remembered in localStorage.
+  Commenters edit and delete their own comments; the admin can delete anyone's.
+*/
+import { PB_URL } from 'astro:env/server';
+import Section from './Section.astro';
+
+interface Props { postId: string }
+const { postId } = Astro.props;
+const W = ['62%', '46%'];
+---
+<Section label="Comments" id="comments">
+  <div class="comments" data-comments={postId} data-pb={PB_URL.replace(/\/$/, '')}>
+    <div class="comment-you" hidden>
+      <p class="comment-signin" hidden>
+        <button class="btn" type="button" data-signin>Sign in with Google</button>
+        <span class="muted">to leave a comment.</span>
+      </p>
+      <form class="comment-form" hidden>
+        <label class="sr-only" for={`comment-${postId}`}>Your comment</label>
+        <textarea id={`comment-${postId}`} name="content" rows="3" maxlength="2000" required placeholder="Write a comment"></textarea>
+        <div class="comment-bar">
+          <button class="btn" type="submit">Post</button>
+          <span class="meta-line">as <span class="comment-me"></span><span>·</span><button class="text-btn" type="button" data-signout>sign out</button></span>
+        </div>
+      </form>
+      <p class="meta-line comment-error" role="alert"></p>
+    </div>
+
+    <div class="comment-state" role="status">
+      <span class="sr-only">Loading comments…</span>
+      <ol class="comment-list" aria-hidden="true">
+        {W.map((w) => (
+          <li class="comment">
+            <span class="sk-bar sk-meta" style="width:30%" />
+            <span class="sk-bar sk-line" style={`width:${w}`} />
+          </li>
+        ))}
+      </ol>
+    </div>
+    <ol class="comment-list" data-list hidden></ol>
+    <button class="text-btn comment-more" type="button" hidden></button>
+
+    <noscript>
+      <style is:inline>.comment-state { display: none !important; }</style>
+      <p class="muted comment-empty">Comments need JavaScript.</p>
+    </noscript>
+  </div>
+</Section>
+
+<script>
+  import PocketBase, { ClientResponseError, type RecordModel } from 'pocketbase';
+
+  interface Comment { blogId: string; content: string; createdAt: string }
+  interface Commenter extends RecordModel { name?: string; icon?: string; blogComments?: unknown }
+  interface Shown extends Comment { user: Commenter; key: string }
+
+  const ADMIN_IDS = ['4b404bw4707l2s2'];
+  const PAGE = 10;
+  const CONFIRM_MS = 4000;
+
+  /** blogComments may be an array, a JSON string (older writes) or empty. Bad entries are dropped. */
+  const parse = (v: unknown): Comment[] => {
+    if (typeof v === 'string') { try { v = JSON.parse(v); } catch { return []; } }
+    return Array.isArray(v)
+      ? v.filter((c) => c && typeof c.blogId === 'string' && typeof c.content === 'string' && typeof c.createdAt === 'string')
+      : [];
+  };
+  const day = (iso: string) => {
+    const d = new Date(iso);
+    return Number.isNaN(+d) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+  };
+  const message = (err: unknown, fallback: string) =>
+    err instanceof ClientResponseError && err.status === 0 ? `${fallback} Check your connection.` : fallback;
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-comments]')) {
+    const blogId = root.dataset.comments!;
+    const pb = new PocketBase(root.dataset.pb);
+    pb.autoCancellation(false);
+    const users = pb.collection('users');
+
+    const you = root.querySelector<HTMLElement>('.comment-you')!;
+    const signin = root.querySelector<HTMLElement>('.comment-signin')!;
+    const signinBtn = root.querySelector<HTMLButtonElement>('[data-signin]')!;
+    const form = root.querySelector<HTMLFormElement>('.comment-form')!;
+    const box = form.querySelector('textarea')!;
+    const post = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    const meName = root.querySelector<HTMLElement>('.comment-me')!;
+    const error = root.querySelector<HTMLElement>('.comment-error')!;
+    const state = root.querySelector<HTMLElement>('.comment-state')!;
+    const list = root.querySelector<HTMLElement>('[data-list]')!;
+    const more = root.querySelector<HTMLButtonElement>('.comment-more')!;
+
+    let comments: Shown[] = [];
+    let loaded = false;
+    let showAll = false;
+    let editing: string | undefined;    // key of the comment being edited
+    let confirming: string | undefined; // key of the comment whose delete awaits a second click
+    let confirmTimer = 0;
+
+    const me = () => (pb.authStore.isValid ? (pb.authStore.record as Commenter | null) : null);
+    const isAdmin = (id?: string) => !!id && ADMIN_IDS.includes(id);
+
+    const showError = (text = '') => { error.textContent = text; };
+
+    const drawYou = () => {
+      const user = me();
+      you.hidden = false;
+      signin.hidden = !!user;
+      form.hidden = !user;
+      if (user) meName.textContent = user.name || 'you';
+    };
+
+    const avatar = (user: Commenter) => {
+      if (user.icon) {
+        const img = el('img', 'comment-avatar');
+        img.src = pb.files.getURL(user, user.icon, { thumb: '64x64' });
+        img.alt = '';
+        img.width = img.height = 24;
+        img.loading = 'lazy';
+        return img;
+      }
+      const span = el('span', 'comment-avatar', (user.name || '?').trim().charAt(0).toUpperCase());
+      span.setAttribute('aria-hidden', 'true');
+      return span;
+    };
+
+    const drawComment = (c: Shown) => {
+      const user = me();
+      const own = user?.id === c.user.id;
+      const li = el('li', 'comment');
+
+      const head = el('div', 'comment-head');
+      head.append(avatar(c.user), el('span', 'comment-name', c.user.name || 'Anonymous'));
+      if (isAdmin(c.user.id)) head.append(el('span', 'tag', 'author'));
+      const time = el('time', 'date', day(c.createdAt));
+      time.dateTime = c.createdAt;
+      time.title = new Date(c.createdAt).toLocaleString();
+      head.append(time);
+
+      if (own || isAdmin(user?.id)) {
+        const actions = el('span', 'comment-actions');
+        if (own && editing !== c.key) {
+          const edit = el('button', 'text-btn', 'edit');
+          edit.type = 'button';
+          edit.onclick = () => { editing = c.key; confirming = undefined; draw(); root.querySelector<HTMLTextAreaElement>('.comment-edit textarea')?.focus(); };
+          actions.append(edit);
+        }
+        const del = el('button', 'text-btn', confirming === c.key ? 'confirm delete' : 'delete');
+        del.type = 'button';
+        if (confirming === c.key) del.classList.add('is-confirm');
+        del.onclick = () => (confirming === c.key ? remove(c) : askToDelete(c));
+        actions.append(del);
+        head.append(actions);
+      }
+      li.append(head);
+
+      if (editing === c.key) {
+        const edit = el('form', 'comment-edit');
+        const area = el('textarea');
+        area.rows = 3; area.maxLength = 2000; area.required = true; area.value = c.content;
+        area.setAttribute('aria-label', 'Edit your comment');
+        const bar = el('div', 'comment-bar');
+        const save = el('button', 'btn', 'Save');
+        save.type = 'submit';
+        const cancel = el('button', 'text-btn', 'cancel');
+        cancel.type = 'button';
+        cancel.onclick = () => { editing = undefined; draw(); };
+        bar.append(save, cancel);
+        edit.append(area, bar);
+        edit.onsubmit = (e) => { e.preventDefault(); saveEdit(c, area.value, save); };
+        li.append(edit);
+      } else {
+        li.append(el('p', 'comment-body', c.content));
+      }
+      return li;
+    };
+
+    const draw = () => {
+      state.hidden = true;
+      list.hidden = false;
+      list.replaceChildren();
+      if (!comments.length) {
+        list.append(el('li', 'muted comment-empty', 'No comments yet.'));
+      } else {
+        const shown = showAll ? comments : comments.slice(0, PAGE);
+        list.append(...shown.map(drawComment));
+      }
+      const hidden = comments.length - PAGE;
+      more.hidden = showAll || hidden <= 0;
+      more.textContent = `show ${hidden} more`;
+    };
+
+    const load = async () => {
+      try {
+        const records = await users.getFullList<Commenter>({
+          filter: pb.filter('blogComments ~ {:id}', { id: blogId }),
+          fields: 'id,collectionId,collectionName,name,icon,blogComments',
+        });
+        comments = records
+          .flatMap((user) => parse(user.blogComments)
+            .filter((c) => c.blogId === blogId)
+            .map((c) => ({ ...c, user, key: `${user.id}:${c.createdAt}` })))
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        loaded = true;
+        draw();
+      } catch (err) {
+        console.error(err);
+        state.hidden = true;
+        list.hidden = false;
+        list.replaceChildren(el('li', 'muted comment-empty', "Couldn't load comments right now. Reload to try again."));
+      }
+    };
+
+    /** Re-reads the user's own comments (they may have changed in another tab) and writes back the change. */
+    const rewrite = async (userId: string, change: (mine: Comment[]) => Comment[]) => {
+      const fresh = await users.getOne<Commenter>(userId, { fields: 'id,blogComments' });
+      await users.update(userId, { blogComments: change(parse(fresh.blogComments)) });
+    };
+    const same = (c: Shown) => (x: Comment) => x.blogId === c.blogId && x.createdAt === c.createdAt;
+
+    const askToDelete = (c: Shown) => {
+      confirming = c.key;
+      clearTimeout(confirmTimer);
+      confirmTimer = window.setTimeout(() => { confirming = undefined; draw(); }, CONFIRM_MS);
+      draw();
+    };
+
+    const remove = async (c: Shown) => {
+      clearTimeout(confirmTimer);
+      confirming = undefined;
+      showError();
+      try {
+        await rewrite(c.user.id, (mine) => mine.filter((x) => !same(c)(x)));
+        await load();
+      } catch (err) {
+        console.error(err);
+        showError(message(err, "Couldn't delete that comment."));
+        draw();
+      }
+    };
+
+    const saveEdit = async (c: Shown, text: string, btn: HTMLButtonElement) => {
+      const content = text.trim();
+      if (!content) return;
+      btn.disabled = true;
+      btn.textContent = 'Saving…';
+      showError();
+      try {
+        await rewrite(c.user.id, (mine) => mine.map((x) => (same(c)(x) ? { ...x, content } : x)));
+        editing = undefined;
+        await load();
+      } catch (err) {
+        console.error(err);
+        showError(message(err, "Couldn't save your edit."));
+        btn.disabled = false;
+        btn.textContent = 'Save';
+      }
+    };
+
+    /** First sign-in: copy the Google name and photo onto the record, and start an empty comment list. */
+    const completeProfile = async (record: Commenter, meta: Record<string, any> | undefined) => {
+      const data: Record<string, unknown> = {};
+      if (!record.name && meta?.name) data.name = meta.name;
+      if (!Array.isArray(record.blogComments)) data.blogComments = parse(record.blogComments);
+      const avatarURL: string | undefined = meta?.avatarURL || meta?.avatarUrl;
+      if (!record.icon && avatarURL) {
+        try {
+          // Google's photo host allows cross-origin reads, so no proxy is needed.
+          const res = await fetch(avatarURL);
+          const blob = await res.blob();
+          if (res.ok && blob.type.startsWith('image/')) data.icon = new File([blob], `avatar.${blob.type.split('/')[1]}`, { type: blob.type });
+        } catch (err) { console.error(err); }
+      }
+      if (!Object.keys(data).length) return;
+      try {
+        await users.update(record.id, data);
+      } catch (err) {
+        // A photo the icon field won't take shouldn't cost the name.
+        console.error(err);
+        if (data.icon) { delete data.icon; await users.update(record.id, data).catch(console.error); }
+      }
+    };
+
+    signinBtn.onclick = async () => {
+      signinBtn.disabled = true;
+      signinBtn.textContent = 'Signing in…';
+      showError();
+      try {
+        const auth = await users.authWithOAuth2<Commenter>({ provider: 'google' });
+        await completeProfile(auth.record, auth.meta);
+        drawYou();
+        draw();
+        box.focus();
+      } catch (err) {
+        console.error(err);
+        if (!(err instanceof ClientResponseError && err.isAbort)) showError(message(err, "Sign-in didn't finish. If a pop-up was blocked, allow it and try again."));
+      } finally {
+        signinBtn.disabled = false;
+        signinBtn.textContent = 'Sign in with Google';
+      }
+    };
+
+    root.querySelector<HTMLButtonElement>('[data-signout]')!.onclick = () => {
+      pb.authStore.clear();
+      editing = confirming = undefined;
+      showError();
+      drawYou();
+      draw();
+    };
+
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const user = me();
+      const content = box.value.trim();
+      if (!user || !content) return;
+      post.disabled = true;
+      post.textContent = 'Posting…';
+      showError();
+      try {
+        await rewrite(user.id, (mine) => [...mine, { blogId, content, createdAt: new Date().toISOString() }]);
+        box.value = '';
+        await load();
+      } catch (err) {
+        console.error(err);
+        showError(message(err, "Couldn't post your comment."));
+      } finally {
+        post.disabled = false;
+        post.textContent = 'Post';
+      }
+    };
+
+    more.onclick = () => { showAll = true; draw(); };
+
+    // A saved session may have expired or its user been removed; refresh it before showing the form.
+    const session = pb.authStore.isValid
+      ? users.authRefresh().catch((err) => { if (err instanceof ClientResponseError && err.status !== 0) pb.authStore.clear(); })
+      : Promise.resolve();
+    session.then(() => { drawYou(); if (loaded) draw(); });
+    load();
+  }
+</script>
