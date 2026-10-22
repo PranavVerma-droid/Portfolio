@@ -179,7 +179,7 @@ export function streamNow(): ReadableStream<Uint8Array> {
           res = await fetch(`${OLLAMA_URL}/api/generate`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ model: OLLAMA_MODEL, prompt, stream: true, keep_alive: '30m' }),
+            body: JSON.stringify({ model: OLLAMA_MODEL, prompt, stream: true, keep_alive: -1 }),
             signal: abort.signal,
           });
         } catch (err) {
