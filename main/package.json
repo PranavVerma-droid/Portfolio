@@ -11,8 +11,8 @@
     "check": "astro check"
   },
   "dependencies": {
-    "@astrojs/node": "10.1.4",
-    "astro": "6.4.8",
+    "@astrojs/node": "11.2.2",
+    "astro": "7.5.3",
     "pocketbase": "0.28.1",
     "sanitize-html": "2.17.7"
   },
