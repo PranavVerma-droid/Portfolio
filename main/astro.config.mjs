@@ -4,7 +4,7 @@ import node from '@astrojs/node';
 
 // Pages render on request, so PocketBase edits show within a minute (see the cache in src/lib/pb.ts).
 export default defineConfig({
-  site: 'https://pranavv.co.in',
+  site: 'https://pranavv.hk',
   output: 'server',
   adapter: node({ mode: 'standalone' }),
   trailingSlash: 'ignore',

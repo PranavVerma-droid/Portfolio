@@ -1,6 +1,6 @@
 # Portfolio
 
-Source for [pranavv.co.in](https://pranavv.co.in), Pranav Verma's personal site.
+Source for [pranavv.hk](https://pranavv.hk), Pranav Verma's personal site.
 
 Version 3 is an [Astro](https://astro.build) server that renders every page on request from
 [PocketBase](https://pocketbase.io), styled with the "Pranav's Portfolio" design system:
